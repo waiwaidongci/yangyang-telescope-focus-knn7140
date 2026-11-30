@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 
 from src.cache import client
 from src.database import pool
-from src.domain import contract, decision
+from src.domain import contract, decision, focus_plan
 from src.enums import Role
 from src.models import audit
 from src.principal import require
@@ -30,6 +30,14 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "focus_plan": {
+            "resource": "/api/runs/{run_id}/focus-plan",
+            "order": "announcement_order",
+            "error_quantile": focus_plan.ERROR_QUANTILE,
+            "tolerance": "handoff threshold minus same-filter holdout absolute-error quantile",
+            "events": list(focus_plan.EVENT_KINDS),
+            "receipt_header": "Idempotency-Key",
+        },
     }
 
 

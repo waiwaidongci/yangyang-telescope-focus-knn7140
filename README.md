@@ -31,6 +31,25 @@ curl --fail http://127.0.0.1:18277/api/workflow
 6. 审核员向 `PUT /api/runs/{id}/review` 写入 `approve` 或 `reject` 及说明。
 7. 下游从 `GET /api/runs/{id}/release` 取带输入 SHA-256 的发布清单，并从同前缀的 `release.csv` 获取观测级或特征级交付。
 
+## 按报幕顺序排焦
+
+审批通过后，`GET /api/runs/{id}/focus-plan` 按观测批次的报幕顺序给出每颗参考星的处置。
+
+- **误差依据**：运行结果与发布清单新增 `error_basis`，按 `filter_index` 记录同滤镜留出绝对误差的九成分位与扣减后的 `tolerance_steps`。
+- **预置可偏离量**：专用滤镜的 `tolerance_steps` = 24 − 该滤镜九成分位；为 0 表示没余量，必须整段扫焦。原判 `handoff.review_ids` 中的星一律扫焦。
+- **分段**：每段从实测刻度（既有观测或扫焦回执）起只升不降；先让最多星连续免扫，再让总偏差最小。接不上就扫下一颗，收实测再排。
+- **回读**：计划的 `tolerances`、`error_basis`、`anchor_steps` 与 `confirmations[].status` 回读刻度和误差依据。
+
+值班员用下列接口推进账本，事件按 `seq`（入账先后）重放：
+
+| 动作 | 接口 | 说明 |
+|---|---|---|
+| 预置确认 | `POST /api/runs/{id}/focus-plan/confirmations` | 记录实际预置刻度 |
+| 晚到记录 | `POST /api/runs/{id}/focus-plan/late-reports` | 记录预置未到位；原确认留查，重扫最后确认的星 |
+| 扫焦回执 | `POST /api/runs/{id}/focus-plan/scan-receipts` | 以 `Idempotency-Key` 重试不重复推进 |
+
+`next_action` 为下一步要执行的动作；重复回执返回同一 `plan_sha256`。
+
 登录请求样例
 
 ```bash

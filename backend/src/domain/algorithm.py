@@ -5,6 +5,7 @@ from sklearn.metrics import mean_absolute_error
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.model_selection import train_test_split
 
+from src.domain.decision import RULE
 from src.domain.numeric import matrix, number
 
 
@@ -13,6 +14,29 @@ SENSORS = ("tube_c", "elevation_deg", "filter_index")
 STEP_SCALES = np.array([10.0, 22.0, 0.55])
 SUPPORT_LIMIT = 0.78
 SPREAD_LIMIT = 27.0
+# Tolerance = handoff threshold minus the per-filter holdout error quantile.
+ERROR_QUANTILE = 0.9
+
+
+def error_basis(rows, measured, test, holdout):
+    """Quantify holdout error per filter so a preset can budget its deviation.
+
+    A filter with no holdout sample gets no tolerance (``count == 0``), so the
+    plan never presets it from guesswork.
+    """
+    filters = matrix(rows, ("filter_index",)).ravel().astype(int)
+    residual = np.abs(measured[test] - holdout)
+    basis = {}
+    for filter_index in sorted({int(value) for value in filters}):
+        sample = residual[filters[test] == filter_index]
+        quantile = float(np.quantile(sample, ERROR_QUANTILE)) if sample.size else 0.0
+        basis[str(filter_index)] = {
+            "count": int(sample.size),
+            "quantile": ERROR_QUANTILE,
+            "q90_abs_error": number(quantile),
+            "tolerance_steps": number(max(0.0, RULE["threshold"] - quantile)) if sample.size else 0.0,
+        }
+    return basis
 
 
 def evaluate(rows, params):
@@ -54,6 +78,8 @@ def evaluate(rows, params):
         "diagnostics": {"reference_count": int(len(train) + len(test)), "holdout_count": len(test),
                         "release_source": "pending" if pending else "holdout",
                         "distance_step_scales": dict(zip(SENSORS, map(number, STEP_SCALES))),
-                        "neighbors": params.neighbors, "support_distance_limit": SUPPORT_LIMIT},
+                        "neighbors": params.neighbors, "support_distance_limit": SUPPORT_LIMIT,
+                        "error_quantile": ERROR_QUANTILE},
+        "error_basis": error_basis(rows, measured, test, holdout),
         "records": records,
     }
